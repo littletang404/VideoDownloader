@@ -24,6 +24,15 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
+# The Codex desktop build environment adds document-tool runtimes to PATH.
+# Do not let PyInstaller bundle unrelated Poppler/libheif ICU and API-set DLLs;
+# Qt must use the Windows system ICU it uses in the normal Python process.
+a.binaries[:] = [
+    entry
+    for entry in a.binaries
+    if "codex-runtimes" not in str(entry[1]).lower()
+]
+
 pyz = PYZ(a.pure)
 
 exe = EXE(

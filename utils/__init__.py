@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
+import unicodedata
 
 from .paths import (
     PROJECT_ROOT,
@@ -51,17 +53,47 @@ def format_duration(seconds: float) -> str:
     return f"{secs}秒"
 
 
+def _truncate_utf16(value: str, max_units: int) -> str:
+    result: list[str] = []
+    units = 0
+    for char in value:
+        char_units = len(char.encode("utf-16-le", errors="ignore")) // 2
+        if not char_units or units + char_units > max_units:
+            break
+        result.append(char)
+        units += char_units
+    return "".join(result)
+
+
 def clean_filename(filename: str) -> str:
-    value = filename.strip().rstrip(". ")
-    for char in '/\\:*?"<>|':
-        value = value.replace(char, "_")
-    return value[:180] or "video"
+    """Return a Windows-safe filename component without changing its meaning."""
+    normalized = unicodedata.normalize("NFC", str(filename or ""))
+    invalid = set('/\\:*?"<>|')
+    cleaned: list[str] = []
+    for char in normalized:
+        codepoint = ord(char)
+        if char.isspace():
+            cleaned.append(" ")
+        elif char in invalid or codepoint < 32 or codepoint == 127:
+            cleaned.append("_")
+        elif unicodedata.category(char) == "Cs":
+            cleaned.append("_")
+        else:
+            cleaned.append(char)
+
+    value = re.sub(r" +", " ", "".join(cleaned)).strip().rstrip(". ")
+    value = _truncate_utf16(value, 180).rstrip(". ") or "video"
+
+    stem = value.split(".", 1)[0].upper()
+    if re.fullmatch(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])", stem):
+        value = f"_{value}"
+    return _truncate_utf16(value, 180).rstrip(". ") or "video"
 
 
 __all__ = [
     "PROJECT_ROOT",
     "app_root",
-    "clear_filename",
+    "clean_filename",
     "clear_tool_cache",
     "data_path",
     "ensure_dir",

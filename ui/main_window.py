@@ -114,12 +114,13 @@ class M3u8DownloadThread(QThread):
 
 
 class MainWindow(QMainWindow):
-    VERSION = "2.0.4"
+    VERSION = "2.1.2"
 
     STATUS_TEXT = {
         "pending": "排队中",
         "queued": "排队中",
         "downloading": "下载中",
+        "fallback": "切换线路",
         "merging": "合并中",
         "completed": "已完成",
         "failed": "失败",
@@ -173,34 +174,45 @@ class MainWindow(QMainWindow):
 
     def _build_ui(self) -> None:
         self.setWindowTitle(f"万能视频下载器 · {self.VERSION}")
-        self.setMinimumSize(980, 720)
-        self.resize(1180, 820)
+        self.setMinimumSize(1040, 760)
+        self.resize(1240, 860)
         apply_theme(self)
 
         root = QWidget()
         root.setObjectName("Root")
         self.setCentralWidget(root)
         layout = QVBoxLayout(root)
-        layout.setContentsMargins(22, 18, 22, 16)
-        layout.setSpacing(14)
+        layout.setContentsMargins(28, 18, 28, 16)
+        layout.setSpacing(13)
 
-        layout.addLayout(self._build_header())
+        layout.addWidget(self._build_header())
         layout.addWidget(self._build_url_card())
+        layout.addWidget(self._build_flow_guide())
         layout.addLayout(self._build_workspace(), 2)
         layout.addWidget(self._build_tasks_card(), 3)
 
         self.status_bar = QStatusBar()
-        self.status_bar.showMessage("准备就绪")
+        self.status_bar.showMessage("准备就绪 · 粘贴一个链接开始")
         self.setStatusBar(self.status_bar)
         self._install_shortcuts()
 
-    def _build_header(self) -> QHBoxLayout:
-        row = QHBoxLayout()
+    def _build_header(self) -> QFrame:
+        header = QFrame()
+        header.setObjectName("HeaderBar")
+        row = QHBoxLayout(header)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(10)
+
+        mark = QLabel("↓")
+        mark.setObjectName("BrandMark")
+        mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        row.addWidget(mark)
+
         brand = QVBoxLayout()
-        brand.setSpacing(1)
+        brand.setSpacing(0)
         title = QLabel("万能视频下载器")
         title.setObjectName("AppTitle")
-        subtitle = QLabel("一个链接，自动识别画质并完成下载与合并")
+        subtitle = QLabel("简单、清楚地保存你有权下载的视频")
         subtitle.setObjectName("AppSubtitle")
         brand.addWidget(title)
         brand.addWidget(subtitle)
@@ -212,59 +224,118 @@ class MainWindow(QMainWindow):
         row.addWidget(self.tool_health_label)
 
         cookie_btn = QPushButton("Cookie")
-        cookie_btn.setProperty("flat", True)
+        cookie_btn.setObjectName("NavButton")
         cookie_btn.clicked.connect(self.open_cookie_manager)
         row.addWidget(cookie_btn)
 
         transcode_btn = QPushButton("视频转换")
-        transcode_btn.setProperty("flat", True)
+        transcode_btn.setObjectName("NavButton")
         transcode_btn.clicked.connect(self.open_transcode)
         row.addWidget(transcode_btn)
 
         settings_btn = QPushButton("设置")
-        settings_btn.setProperty("flat", True)
+        settings_btn.setObjectName("NavButton")
         settings_btn.clicked.connect(self.open_settings)
         row.addWidget(settings_btn)
-        return row
+        return header
 
     def _build_url_card(self) -> QFrame:
         card = QFrame()
-        card.setObjectName("Card")
+        card.setObjectName("HeroCard")
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(18, 16, 18, 16)
-        layout.setSpacing(10)
+        layout.setContentsMargins(22, 17, 22, 16)
+        layout.setSpacing(9)
 
-        title_row = QHBoxLayout()
-        title = QLabel("粘贴视频链接")
-        title.setObjectName("SectionTitle")
-        title_row.addWidget(title)
-        title_row.addStretch()
-        support = QLabel("YouTube · Bilibili · 抖音 · 微博 · 小红书 · m3u8 · 更多站点")
+        top = QHBoxLayout()
+        copy = QVBoxLayout()
+        copy.setSpacing(2)
+        eyebrow = QLabel("PASTE · PARSE · DOWNLOAD")
+        eyebrow.setObjectName("Eyebrow")
+        copy.addWidget(eyebrow)
+        title = QLabel("把喜欢的视频，轻松保存下来")
+        title.setObjectName("HeroTitle")
+        copy.addWidget(title)
+        top.addLayout(copy)
+        top.addStretch()
+
+        support = QLabel("YouTube · Bilibili · 抖音 · 微博 · 小红书 · m3u8")
         support.setProperty("muted", True)
-        title_row.addWidget(support)
-        layout.addLayout(title_row)
+        top.addWidget(support, alignment=Qt.AlignmentFlag.AlignBottom)
+        layout.addLayout(top)
 
         input_row = QHBoxLayout()
         input_row.setSpacing(9)
         self.url_edit = QLineEdit()
-        self.url_edit.setPlaceholderText("https://…")
+        self.url_edit.setObjectName("HeroInput")
+        self.url_edit.setPlaceholderText("粘贴视频链接，例如 https://www.bilibili.com/video/…")
         self.url_edit.returnPressed.connect(self.parse_url)
         input_row.addWidget(self.url_edit, 1)
 
         paste_btn = QPushButton("粘贴")
+        paste_btn.setProperty("secondary", True)
         paste_btn.clicked.connect(self._paste_url)
         input_row.addWidget(paste_btn)
 
-        self.parse_btn = QPushButton("解析视频")
+        self.parse_btn = QPushButton("开始解析")
         self.parse_btn.setProperty("primary", True)
+        self.parse_btn.setMinimumWidth(112)
         self.parse_btn.clicked.connect(self.parse_url)
         input_row.addWidget(self.parse_btn)
         layout.addLayout(input_row)
+
+        foot = QHBoxLayout()
+        hint = QLabel("自动识别站点并整理为常用画质，不展示难懂的格式编号")
+        hint.setProperty("muted", True)
+        foot.addWidget(hint)
+        foot.addStretch()
+        local = QLabel("●  Cookie 与历史仅保存在本机")
+        local.setProperty("muted", True)
+        foot.addWidget(local)
+        layout.addLayout(foot)
         return card
+
+    def _build_flow_guide(self) -> QFrame:
+        guide = QFrame()
+        guide.setObjectName("SoftCard")
+        row = QHBoxLayout(guide)
+        row.setContentsMargins(18, 9, 18, 9)
+        row.setSpacing(12)
+        row.addWidget(self._build_step("1", "粘贴链接", "支持常见视频站点"), 1)
+        divider = QLabel("···")
+        divider.setProperty("muted", True)
+        row.addWidget(divider)
+        row.addWidget(self._build_step("2", "选择画质", "自动合并视频与音频"), 1)
+        divider = QLabel("···")
+        divider.setProperty("muted", True)
+        row.addWidget(divider)
+        row.addWidget(self._build_step("3", "保存到电脑", "任务进度随时可见"), 1)
+        return guide
+
+    @staticmethod
+    def _build_step(number: str, title_text: str, caption_text: str) -> QWidget:
+        widget = QWidget()
+        row = QHBoxLayout(widget)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(9)
+        number_label = QLabel(number)
+        number_label.setObjectName("StepNumber")
+        number_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        row.addWidget(number_label)
+        copy = QVBoxLayout()
+        copy.setSpacing(0)
+        title = QLabel(title_text)
+        title.setObjectName("StepTitle")
+        caption = QLabel(caption_text)
+        caption.setObjectName("StepCaption")
+        copy.addWidget(title)
+        copy.addWidget(caption)
+        row.addLayout(copy)
+        row.addStretch()
+        return widget
 
     def _build_workspace(self) -> QHBoxLayout:
         row = QHBoxLayout()
-        row.setSpacing(14)
+        row.setSpacing(13)
         row.addWidget(self._build_preview_card(), 6)
         row.addWidget(self._build_download_card(), 5)
         return row
@@ -273,39 +344,43 @@ class MainWindow(QMainWindow):
         card = QFrame()
         card.setObjectName("Card")
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(18, 16, 18, 16)
-        layout.setSpacing(12)
+        layout.setContentsMargins(18, 15, 18, 15)
+        layout.setSpacing(10)
 
-        heading = QLabel("视频信息")
+        heading_row = QHBoxLayout()
+        heading = QLabel("视频预览")
         heading.setObjectName("SectionTitle")
-        layout.addWidget(heading)
+        heading_row.addWidget(heading)
+        heading_row.addStretch()
+        self.preview_state_label = QLabel("等待链接")
+        self.preview_state_label.setObjectName("StateChip")
+        self.preview_state_label.setProperty("state", "idle")
+        heading_row.addWidget(self.preview_state_label)
+        layout.addLayout(heading_row)
 
         media_row = QHBoxLayout()
         media_row.setSpacing(15)
-        self.thumbnail_label = QLabel("VIDEO")
-        self.thumbnail_label.setObjectName("EmptyIcon")
+        self.thumbnail_label = QLabel("▶\n等待解析")
+        self.thumbnail_label.setObjectName("PreviewArt")
         self.thumbnail_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.thumbnail_label.setFixedSize(196, 112)
-        self.thumbnail_label.setStyleSheet(
-            "background:#0D1424;border:1px solid #1B2740;border-radius:12px;"
-        )
+        self.thumbnail_label.setFixedSize(224, 126)
         media_row.addWidget(self.thumbnail_label)
 
         info_layout = QVBoxLayout()
         info_layout.setSpacing(5)
-        self.platform_badge = QLabel("等待解析")
+        self.platform_badge = QLabel("自动识别来源")
         self.platform_badge.setObjectName("PlatformBadge")
         self.platform_badge.setSizePolicy(
             QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed
         )
         info_layout.addWidget(self.platform_badge)
 
-        self.video_title_label = QLabel("还没有解析视频")
+        self.video_title_label = QLabel("视频信息会显示在这里")
         self.video_title_label.setObjectName("HeroTitle")
         self.video_title_label.setWordWrap(True)
         info_layout.addWidget(self.video_title_label)
 
-        self.video_meta_label = QLabel("粘贴链接后，标题、来源和时长会显示在这里。")
+        self.video_meta_label = QLabel("粘贴链接后，会自动读取标题、作者、时长和可用画质。")
         self.video_meta_label.setProperty("muted", True)
         self.video_meta_label.setWordWrap(True)
         info_layout.addWidget(self.video_meta_label)
@@ -313,10 +388,18 @@ class MainWindow(QMainWindow):
         media_row.addLayout(info_layout, 1)
         layout.addLayout(media_row)
 
+        self.parse_error_label = QLabel()
+        self.parse_error_label.setObjectName("InlineNotice")
+        self.parse_error_label.setWordWrap(True)
+        self.parse_error_label.setVisible(False)
+        layout.addWidget(self.parse_error_label)
+
         filename_row = QHBoxLayout()
-        filename_row.addWidget(QLabel("保存名称"))
+        filename_label = QLabel("保存名称")
+        filename_label.setObjectName("StepTitle")
+        filename_row.addWidget(filename_label)
         self.title_edit = QLineEdit()
-        self.title_edit.setPlaceholderText("解析后可修改文件名")
+        self.title_edit.setPlaceholderText("解析完成后可修改文件名")
         self.title_edit.setEnabled(False)
         filename_row.addWidget(self.title_edit, 1)
         layout.addLayout(filename_row)
@@ -326,26 +409,34 @@ class MainWindow(QMainWindow):
         card = QFrame()
         card.setObjectName("Card")
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(18, 16, 18, 16)
-        layout.setSpacing(11)
+        layout.setContentsMargins(18, 15, 18, 15)
+        layout.setSpacing(9)
 
         heading_row = QHBoxLayout()
         heading = QLabel("下载设置")
         heading.setObjectName("SectionTitle")
         heading_row.addWidget(heading)
         heading_row.addStretch()
-        self.cookie_status_label = QLabel("无需登录")
+        self.cookie_status_label = QLabel("未导入 Cookie")
         self.cookie_status_label.setObjectName("StatusChip")
         heading_row.addWidget(self.cookie_status_label)
+        cookie_manage_btn = QPushButton("管理")
+        cookie_manage_btn.setProperty("flat", True)
+        cookie_manage_btn.clicked.connect(self.open_cookie_manager)
+        heading_row.addWidget(cookie_manage_btn)
         layout.addLayout(heading_row)
 
-        layout.addWidget(QLabel("画质与格式"))
+        quality_label = QLabel("画质与格式")
+        quality_label.setObjectName("StepTitle")
+        layout.addWidget(quality_label)
         self.format_combo = QComboBox()
         self.format_combo.setEnabled(False)
         self.format_combo.addItem("请先解析视频")
         layout.addWidget(self.format_combo)
 
-        layout.addWidget(QLabel("保存位置"))
+        path_label = QLabel("保存位置")
+        path_label.setObjectName("StepTitle")
+        layout.addWidget(path_label)
         path_row = QHBoxLayout()
         self.save_path_edit = QLineEdit(self.config.get("download_path", ""))
         path_row.addWidget(self.save_path_edit, 1)
@@ -354,15 +445,15 @@ class MainWindow(QMainWindow):
         path_row.addWidget(browse_btn)
         layout.addLayout(path_row)
 
-        self.download_hint_label = QLabel("解析完成后即可开始下载")
+        self.download_hint_label = QLabel("解析完成后，会在这里提供适合当前视频的画质")
         self.download_hint_label.setProperty("muted", True)
         self.download_hint_label.setWordWrap(True)
         layout.addWidget(self.download_hint_label)
 
         layout.addStretch()
-        self.download_btn = QPushButton("开始下载")
+        self.download_btn = QPushButton("下载到电脑")
         self.download_btn.setProperty("primary", True)
-        self.download_btn.setMinimumHeight(40)
+        self.download_btn.setMinimumHeight(42)
         self.download_btn.setEnabled(False)
         self.download_btn.clicked.connect(self.start_download)
         layout.addWidget(self.download_btn)
@@ -372,8 +463,8 @@ class MainWindow(QMainWindow):
         card = QFrame()
         card.setObjectName("Card")
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(18, 14, 18, 14)
-        layout.setSpacing(8)
+        layout.setContentsMargins(18, 13, 18, 13)
+        layout.setSpacing(7)
 
         heading_row = QHBoxLayout()
         title = QLabel("下载任务")
@@ -390,11 +481,11 @@ class MainWindow(QMainWindow):
         layout.addLayout(heading_row)
 
         self.task_empty_label = QLabel(
-            "↓\n还没有下载任务\n解析一个链接，然后选择画质开始下载"
+            "↓\n还没有下载任务\n解析链接并选择画质后，任务进度会出现在这里"
         )
         self.task_empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.task_empty_label.setProperty("muted", True)
-        self.task_empty_label.setMinimumHeight(120)
+        self.task_empty_label.setMinimumHeight(118)
         layout.addWidget(self.task_empty_label, 1)
 
         self.task_table = QTableWidget(0, 7)
@@ -409,7 +500,16 @@ class MainWindow(QMainWindow):
             QAbstractItemView.EditTrigger.NoEditTriggers
         )
         self.task_table.verticalHeader().setVisible(False)
-        self.task_table.verticalHeader().setDefaultSectionSize(46)
+        self.task_table.verticalHeader().setDefaultSectionSize(50)
+        self.task_table.setVerticalScrollMode(
+            QAbstractItemView.ScrollMode.ScrollPerItem
+        )
+        self.task_table.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOn
+        )
+        self.task_table.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
         header = self.task_table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for column in (1, 2, 4):
@@ -417,8 +517,11 @@ class MainWindow(QMainWindow):
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
         header.setSectionResizeMode(5, QHeaderView.ResizeMode.Fixed)
         self.task_table.setColumnWidth(3, 180)
-        self.task_table.setColumnWidth(5, 96)
+        self.task_table.setColumnWidth(5, 130)
         self.task_table.hideColumn(6)
+        self.task_table.cellDoubleClicked.connect(
+            self._on_task_row_double_clicked
+        )
         self.task_table.setVisible(False)
         layout.addWidget(self.task_table, 1)
         return card
@@ -440,6 +543,12 @@ class MainWindow(QMainWindow):
             self.url_edit.setText(value)
             self.parse_url()
 
+    def _set_preview_state(self, text: str, state: str) -> None:
+        self.preview_state_label.setText(text)
+        self.preview_state_label.setProperty("state", state)
+        self.preview_state_label.style().unpolish(self.preview_state_label)
+        self.preview_state_label.style().polish(self.preview_state_label)
+
     def parse_url(self) -> None:
         url = self.url_edit.text().strip()
         if not url:
@@ -454,14 +563,25 @@ class MainWindow(QMainWindow):
             self.cookie_manager.get_cookie_path_for_yt_dlp(platform)
             if platform else None
         )
+        platform_names = {
+            "youtube": "YOUTUBE",
+            "bilibili": "BILIBILI",
+            "douyin": "抖音",
+        }
 
         self.current_video_info = None
         self.download_btn.setEnabled(False)
         self.format_combo.setEnabled(False)
+        self.title_edit.setEnabled(False)
+        self.parse_error_label.setVisible(False)
         self.parse_btn.setEnabled(False)
-        self.parse_btn.setText("正在解析…")
+        self.parse_btn.setText("解析中…")
+        self._set_preview_state("正在解析", "loading")
+        self.platform_badge.setText(platform_names.get(platform, "正在识别来源"))
+        self.thumbnail_label.clear()
+        self.thumbnail_label.setText("···\n读取信息")
         self.video_title_label.setText("正在读取视频信息…")
-        self.video_meta_label.setText("这通常需要几秒钟")
+        self.video_meta_label.setText("通常只需要几秒钟，请稍候")
         self.status_bar.showMessage("正在解析视频链接…")
 
         self.parse_thread = ParseThread(self.link_parser, url, cookies_path)
@@ -471,23 +591,36 @@ class MainWindow(QMainWindow):
 
     def _on_parse_finished(self, info: dict) -> None:
         self.parse_btn.setEnabled(True)
-        self.parse_btn.setText("解析视频")
+        self.parse_btn.setText("重新解析")
         self.current_video_info = info
+        self.parse_error_label.setVisible(False)
         self._update_preview(info)
         self._populate_formats(info)
         self.download_btn.setEnabled(True)
         self.format_combo.setEnabled(True)
         self.title_edit.setEnabled(True)
-        self.status_bar.showMessage("解析完成，可以开始下载")
+        self._set_preview_state("可以下载", "ready")
+        self.status_bar.showMessage("解析完成 · 选择画质后即可下载")
 
     def _on_parse_error(self, error: str) -> None:
         self.parse_btn.setEnabled(True)
-        self.parse_btn.setText("解析视频")
-        self.video_title_label.setText("解析失败")
-        self.video_meta_label.setText(error)
-        self.status_bar.showMessage("解析失败")
-        QMessageBox.warning(self, "无法解析这个链接", error)
-
+        self.parse_btn.setText("重新解析")
+        self.current_video_info = None
+        self.download_btn.setEnabled(False)
+        self.format_combo.clear()
+        self.format_combo.addItem("请先重新解析视频")
+        self.format_combo.setEnabled(False)
+        self.title_edit.clear()
+        self.title_edit.setEnabled(False)
+        self.thumbnail_label.clear()
+        self.thumbnail_label.setText("!\n解析失败")
+        self.platform_badge.setText("需要处理")
+        self.video_title_label.setText("暂时无法解析这个链接")
+        self.video_meta_label.setText("可检查链接、Cookie 或网络状态后重试。")
+        self.parse_error_label.setText(error.strip() or "没有读取到视频信息，请稍后重试。")
+        self.parse_error_label.setVisible(True)
+        self._set_preview_state("解析失败", "error")
+        self.status_bar.showMessage("解析失败 · 详细原因已显示在视频预览区域")
     def _update_preview(self, info: dict) -> None:
         title = info.get("title") or "未命名视频"
         platform = (info.get("platform") or "generic").upper()
@@ -586,6 +719,37 @@ class MainWindow(QMainWindow):
             self.save_path_edit.setText(path)
             self.config["download_path"] = path
 
+    def _choose_existing_download_action(
+        self,
+        title: str,
+        existing_files: list[Path],
+    ) -> Optional[bool]:
+        dialog = QMessageBox(self)
+        dialog.setIcon(QMessageBox.Icon.Question)
+        dialog.setWindowTitle("发现已有下载")
+        dialog.setText(f"“{title}”在保存位置中已有相关文件")
+        dialog.setInformativeText(
+            f"已找到 {len(existing_files)} 个文件。\n\n"
+            "继续下载会保留已完成部分，只补齐缺少的内容；"
+            "覆盖重新下载会忽略现有文件，从头下载并替换。"
+        )
+        resume_button = dialog.addButton(
+            "继续 / 断点续传",
+            QMessageBox.ButtonRole.AcceptRole,
+        )
+        overwrite_button = dialog.addButton(
+            "覆盖重新下载",
+            QMessageBox.ButtonRole.DestructiveRole,
+        )
+        dialog.addButton("取消", QMessageBox.ButtonRole.RejectRole)
+        dialog.setDefaultButton(resume_button)
+        dialog.exec()
+        if dialog.clickedButton() is resume_button:
+            return False
+        if dialog.clickedButton() is overwrite_button:
+            return True
+        return None
+
     def start_download(self) -> None:
         info = self.current_video_info
         selection = self.format_combo.currentData()
@@ -617,6 +781,18 @@ class MainWindow(QMainWindow):
             return
 
         output_template = save_dir / f"{title}.%(ext)s"
+        existing_files = self.downloader.find_existing_outputs(str(output_template))
+        overwrite_existing = False
+        if existing_files:
+            overwrite_choice = self._choose_existing_download_action(
+                title,
+                existing_files,
+            )
+            if overwrite_choice is None:
+                self.status_bar.showMessage("已取消重复下载")
+                return
+            overwrite_existing = overwrite_choice
+
         platform = info.get("platform") or "generic"
         cookie_platform = self.cookie_manager.auto_detect_platform(url)
         cookies_path = (
@@ -630,6 +806,7 @@ class MainWindow(QMainWindow):
             cookies_path=cookies_path,
             title=title,
             platform=platform,
+            overwrite_existing=overwrite_existing,
         )
         self._add_active_task(task_id, selection["label"])
         self.status_bar.showMessage(f"已加入下载队列：{title}")
@@ -687,7 +864,7 @@ class MainWindow(QMainWindow):
         )
 
     def _load_task_history(self) -> None:
-        for index, record in enumerate(reversed(self.task_manager.get_history(40))):
+        for index, record in enumerate(self.task_manager.get_history(40)):
             self._add_history_row(record, index)
         self._sync_task_empty_state()
 
@@ -695,7 +872,10 @@ class MainWindow(QMainWindow):
         task_id = f"history:{index}:{record.created_at}"
         row = self.task_table.rowCount()
         self.task_table.insertRow(row)
-        self.task_table.setItem(row, 0, QTableWidgetItem(record.title))
+        title_item = QTableWidgetItem(record.title)
+        title_item.setToolTip(f"双击查看详情\n{record.url}")
+        title_item.setData(Qt.ItemDataRole.UserRole, record)
+        self.task_table.setItem(row, 0, title_item)
         self.task_table.setItem(row, 1, QTableWidgetItem(record.platform.upper()))
         self.task_table.setItem(
             row,
@@ -714,17 +894,147 @@ class MainWindow(QMainWindow):
     def _history_action(self, record: TaskRecord) -> QWidget:
         widget = QWidget()
         row = QHBoxLayout(widget)
-        row.setContentsMargins(0, 0, 0, 0)
-        if record.status == "completed" and record.output_path:
-            button = QPushButton("打开位置")
-            button.clicked.connect(
-                lambda: self._open_output_location(record.output_path)
-            )
-        else:
-            button = QPushButton("重试")
-            button.clicked.connect(lambda: self._retry_record(record))
+        row.setContentsMargins(4, 0, 10, 0)
+        button = QPushButton("查看详情")
+        button.setProperty("compact", True)
+        button.setFixedSize(86, 30)
+        button.clicked.connect(lambda: self._show_history_details(record))
         row.addWidget(button)
         return widget
+
+    def _on_task_row_double_clicked(self, row: int, _column: int) -> None:
+        title_item = self.task_table.item(row, 0)
+        if not title_item:
+            return
+        record = title_item.data(Qt.ItemDataRole.UserRole)
+        if isinstance(record, TaskRecord):
+            self._show_history_details(record)
+
+    def _show_history_details(self, record: TaskRecord) -> None:
+        dialog = QDialog(self)
+        dialog.setWindowTitle("下载记录详情")
+        dialog.setModal(True)
+        dialog.resize(680, 430)
+
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(24, 22, 24, 20)
+        layout.setSpacing(12)
+
+        eyebrow = QLabel("DOWNLOAD HISTORY")
+        eyebrow.setObjectName("Eyebrow")
+        layout.addWidget(eyebrow)
+
+        heading = QLabel(record.title or "未命名视频")
+        heading.setObjectName("DialogTitle")
+        heading.setWordWrap(True)
+        layout.addWidget(heading)
+
+        status_text = self.STATUS_TEXT.get(record.status, record.status)
+        timestamp = (record.completed_at or record.created_at or "").replace("T", " ")
+        source = (record.platform or "未知来源").upper()
+        summary = QLabel(
+            " · ".join(part for part in (source, status_text, timestamp) if part)
+        )
+        summary.setProperty("muted", True)
+        layout.addWidget(summary)
+
+        link_label = QLabel("原始视频链接")
+        link_label.setObjectName("StepTitle")
+        layout.addWidget(link_label)
+        link_row = QHBoxLayout()
+        link_edit = QLineEdit(record.url)
+        link_edit.setReadOnly(True)
+        link_edit.setCursorPosition(0)
+        link_row.addWidget(link_edit, 1)
+        copy_button = QPushButton("复制链接")
+        copy_button.setProperty("secondary", True)
+        copy_button.clicked.connect(lambda: self._copy_history_url(record.url))
+        link_row.addWidget(copy_button)
+        open_link_button = QPushButton("打开原网页")
+        open_link_button.setProperty("secondary", True)
+        open_link_button.clicked.connect(
+            lambda: QDesktopServices.openUrl(QUrl(record.url))
+        )
+        link_row.addWidget(open_link_button)
+        layout.addLayout(link_row)
+
+        path_label = QLabel("保存位置")
+        path_label.setObjectName("StepTitle")
+        layout.addWidget(path_label)
+        path_edit = QLineEdit(record.output_path or "未记录")
+        path_edit.setReadOnly(True)
+        path_edit.setCursorPosition(0)
+        layout.addWidget(path_edit)
+
+        if record.error:
+            error_label = QLabel(record.error)
+            error_label.setObjectName("InlineNotice")
+            error_label.setWordWrap(True)
+            error_label.setMaximumHeight(100)
+            layout.addWidget(error_label)
+
+        layout.addStretch()
+        actions = QHBoxLayout()
+        delete_button = QPushButton("删除此记录")
+        delete_button.setProperty("danger", True)
+        delete_button.clicked.connect(
+            lambda: self._delete_history_record(dialog, record)
+        )
+        actions.addWidget(delete_button)
+        if record.output_path:
+            location_button = QPushButton("打开保存位置")
+            location_button.setProperty("secondary", True)
+            location_button.clicked.connect(
+                lambda: self._open_output_location(record.output_path)
+            )
+            actions.addWidget(location_button)
+        actions.addStretch()
+        close_button = QPushButton("关闭")
+        close_button.clicked.connect(dialog.reject)
+        actions.addWidget(close_button)
+        reuse_button = QPushButton("用此链接重新解析")
+        reuse_button.setProperty("primary", True)
+        reuse_button.clicked.connect(
+            lambda: self._reuse_history_link(dialog, record.url)
+        )
+        actions.addWidget(reuse_button)
+        layout.addLayout(actions)
+        dialog.exec()
+
+    def _copy_history_url(self, url: str) -> None:
+        QApplication.clipboard().setText(url)
+        self.status_bar.showMessage("原始链接已复制", 4000)
+
+    def _reuse_history_link(self, dialog: QDialog, url: str) -> None:
+        dialog.accept()
+        self.url_edit.setText(url)
+        self.parse_url()
+
+    def _delete_history_record(
+        self,
+        dialog: QDialog,
+        record: TaskRecord,
+    ) -> None:
+        reply = QMessageBox.question(
+            self,
+            "删除这条历史记录",
+            "只会删除这条历史记录，不会删除已经下载的视频文件。是否继续？",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        if not self.task_manager.remove_record(record):
+            QMessageBox.warning(self, "删除失败", "没有找到这条历史记录。")
+            return
+        dialog.accept()
+        for row in range(self.task_table.rowCount()):
+            title_item = self.task_table.item(row, 0)
+            if title_item and title_item.data(Qt.ItemDataRole.UserRole) is record:
+                self.task_table.removeRow(row)
+                break
+        self._sync_task_empty_state()
+        self.status_bar.showMessage("已删除一条历史记录，视频文件已保留", 5000)
 
     def _add_active_task(self, task_id: str, quality_label: str) -> None:
         task = self.downloader.get_task(task_id)
@@ -745,8 +1055,10 @@ class MainWindow(QMainWindow):
 
         action = QWidget()
         action_layout = QHBoxLayout(action)
-        action_layout.setContentsMargins(0, 0, 0, 0)
+        action_layout.setContentsMargins(4, 0, 10, 0)
         cancel_btn = QPushButton("取消")
+        cancel_btn.setProperty("compact", True)
+        cancel_btn.setFixedSize(86, 30)
         if task_id.startswith("m3u8_"):
             cancel_btn.setText("进行中")
             cancel_btn.setEnabled(False)
@@ -786,7 +1098,8 @@ class MainWindow(QMainWindow):
         speed = progress.get("speed") or ""
         eta = progress.get("eta") or ""
         detail = " · ".join(part for part in (speed, f"剩余 {eta}" if eta else "") if part)
-        self.task_table.item(row, 4).setText(detail or "正在连接…")
+        message = progress.get("message") or ""
+        self.task_table.item(row, 4).setText(message or detail or "正在连接…")
 
     def _on_download_complete(self, task_id: str, status: str, error: str) -> None:
         task = self.downloader.get_task(task_id)
@@ -839,13 +1152,15 @@ class MainWindow(QMainWindow):
     def _completed_action(self, task: DownloadTask, status: str) -> QWidget:
         widget = QWidget()
         layout = QHBoxLayout(widget)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(4, 0, 10, 0)
         if status == "completed":
             button = QPushButton("打开位置")
             button.clicked.connect(lambda: self._open_output_location(task.output_path))
         else:
             button = QPushButton("重试")
             button.clicked.connect(lambda: self._retry_task(task))
+        button.setProperty("compact", True)
+        button.setFixedSize(86, 30)
         layout.addWidget(button)
         return widget
 

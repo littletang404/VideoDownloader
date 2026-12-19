@@ -1,13 +1,15 @@
-"""Focused Cookie management dialog."""
+"""Warm, focused Cookie management dialog."""
 from __future__ import annotations
 
-from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
-    QComboBox,
     QDialog,
     QFileDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
+    QListWidget,
+    QListWidgetItem,
     QMessageBox,
     QPushButton,
     QTextEdit,
@@ -20,58 +22,95 @@ from .theme import apply_theme
 class CookieDialog(QDialog):
     changed = pyqtSignal()
 
-    PLATFORM_KEYS = {
-        "YouTube": "youtube",
-        "Bilibili": "bilibili",
-        "抖音": "douyin",
-    }
+    PLATFORMS = (
+        ("YouTube", "会员、地区或年龄限制内容", "youtube"),
+        ("Bilibili", "大会员与高画质内容", "bilibili"),
+        ("抖音", "建议使用刚导出的新鲜 Cookie", "douyin"),
+    )
 
     def __init__(self, cookie_manager, parent=None):
         super().__init__(parent)
         self.cookie_manager = cookie_manager
         self.setWindowTitle("Cookie 与登录状态")
-        self.setMinimumSize(640, 480)
+        self.setMinimumSize(760, 520)
+        self.resize(800, 560)
         apply_theme(self)
         self._build_ui()
         self._refresh_status()
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 22, 24, 22)
+        layout.setContentsMargins(26, 22, 26, 22)
         layout.setSpacing(14)
 
+        eyebrow = QLabel("ACCOUNT ACCESS")
+        eyebrow.setObjectName("Eyebrow")
+        layout.addWidget(eyebrow)
+
         title = QLabel("Cookie 与登录状态")
-        title.setObjectName("HeroTitle")
+        title.setObjectName("DialogTitle")
         layout.addWidget(title)
 
         hint = QLabel(
-            "仅在下载会员、年龄限制或需要登录的内容时使用。"
-            "数据只保存在本机，不会上传到本程序之外。"
+            "仅在会员、年龄限制或需要登录的视频中使用。选择平台后导入文件，"
+            "也可以直接粘贴 Cookie 内容。"
         )
         hint.setProperty("muted", True)
         hint.setWordWrap(True)
         layout.addWidget(hint)
 
-        platform_row = QHBoxLayout()
-        platform_row.addWidget(QLabel("平台"))
-        self.platform_combo = QComboBox()
-        self.platform_combo.addItems(self.PLATFORM_KEYS)
-        self.platform_combo.currentIndexChanged.connect(self._refresh_status)
-        platform_row.addWidget(self.platform_combo)
-        platform_row.addStretch()
+        privacy = QLabel("●  Cookie 只保存在当前电脑，不会随安装包发布，也不会上传到其他服务器。")
+        privacy.setObjectName("PrivacyNote")
+        privacy.setWordWrap(True)
+        layout.addWidget(privacy)
+
+        content_row = QHBoxLayout()
+        content_row.setSpacing(12)
+
+        self.platform_list = QListWidget()
+        self.platform_list.setObjectName("PlatformList")
+        self.platform_list.setFixedWidth(205)
+        for name, description, key in self.PLATFORMS:
+            item = QListWidgetItem(f"{name}\n{description}")
+            item.setData(Qt.ItemDataRole.UserRole, key)
+            item.setSizeHint(item.sizeHint().expandedTo(item.sizeHint()))
+            self.platform_list.addItem(item)
+        self.platform_list.setCurrentRow(0)
+        self.platform_list.currentItemChanged.connect(self._refresh_status)
+        content_row.addWidget(self.platform_list)
+
+        surface = QFrame()
+        surface.setObjectName("DialogSurface")
+        surface_layout = QVBoxLayout(surface)
+        surface_layout.setContentsMargins(16, 14, 16, 14)
+        surface_layout.setSpacing(10)
+
+        status_row = QHBoxLayout()
+        platform_title = QLabel("粘贴或导入 Cookie")
+        platform_title.setObjectName("SectionTitle")
+        status_row.addWidget(platform_title)
+        status_row.addStretch()
         self.status_label = QLabel()
         self.status_label.setObjectName("StatusChip")
-        platform_row.addWidget(self.status_label)
-        layout.addLayout(platform_row)
+        status_row.addWidget(self.status_label)
+        surface_layout.addLayout(status_row)
 
         self.cookie_edit = QTextEdit()
         self.cookie_edit.setPlaceholderText(
             "粘贴 Netscape cookies.txt 内容，或浏览器插件导出的 JSON 数组…"
         )
-        layout.addWidget(self.cookie_edit, 1)
+        surface_layout.addWidget(self.cookie_edit, 1)
+
+        tip = QLabel("抖音 Cookie 更新较频繁；解析提示 Cookie 失效时，重新从已登录浏览器导出即可。")
+        tip.setProperty("muted", True)
+        tip.setWordWrap(True)
+        surface_layout.addWidget(tip)
+        content_row.addWidget(surface, 1)
+        layout.addLayout(content_row, 1)
 
         action_row = QHBoxLayout()
         import_btn = QPushButton("从文件导入")
+        import_btn.setProperty("secondary", True)
         import_btn.clicked.connect(self._import_file)
         action_row.addWidget(import_btn)
 
@@ -92,9 +131,10 @@ class CookieDialog(QDialog):
         layout.addLayout(action_row)
 
     def _platform_key(self) -> str:
-        return self.PLATFORM_KEYS[self.platform_combo.currentText()]
+        item = self.platform_list.currentItem()
+        return str(item.data(Qt.ItemDataRole.UserRole)) if item else "youtube"
 
-    def _refresh_status(self) -> None:
+    def _refresh_status(self, *_args) -> None:
         key = self._platform_key()
         status = self.cookie_manager.get_all_cookies_status().get(key, {})
         if status.get("valid"):
@@ -122,7 +162,7 @@ class CookieDialog(QDialog):
             self.cookie_edit.clear()
             self._refresh_status()
             self.changed.emit()
-            QMessageBox.information(self, "导入成功", "Cookie 已保存到本机。")
+            QMessageBox.information(self, "导入成功", "Cookie 已安全保存到本机。")
         else:
             QMessageBox.warning(self, "导入失败", "无法识别该 Cookie 文件，请检查格式。")
 
@@ -135,7 +175,7 @@ class CookieDialog(QDialog):
             self.cookie_edit.clear()
             self._refresh_status()
             self.changed.emit()
-            QMessageBox.information(self, "保存成功", "Cookie 已保存到本机。")
+            QMessageBox.information(self, "保存成功", "Cookie 已安全保存到本机。")
         else:
             QMessageBox.warning(self, "保存失败", "Cookie 内容为空或格式无法识别。")
 

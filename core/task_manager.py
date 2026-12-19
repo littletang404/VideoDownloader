@@ -87,6 +87,14 @@ class TaskManager:
         self.history = []
         self.save_history()
 
+    def remove_record(self, record: TaskRecord) -> bool:
+        for index, candidate in enumerate(self.history):
+            if candidate is record:
+                self.history.pop(index)
+                self.save_history()
+                return True
+        return False
+
     def save_history(self) -> None:
         try:
             payload = [record.to_dict() for record in self.history]

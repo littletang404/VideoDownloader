@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 
 import yt_dlp
 
+from .douyin_compat import apply_douyin_compat
 from .runtime import build_js_runtime_config, summarize_process_error
 
 
@@ -125,6 +126,8 @@ class LinkParser:
         cookies_path: Optional[str],
         platform: str,
     ) -> Dict[str, Any]:
+        if platform == "douyin":
+            apply_douyin_compat()
         options: Dict[str, Any] = {
             "quiet": True,
             "no_warnings": True,

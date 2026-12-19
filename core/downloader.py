@@ -10,6 +10,7 @@ import yt_dlp
 from PyQt6.QtCore import QObject, pyqtSignal
 
 from VideoDownloader.utils import format_size
+from .douyin_compat import apply_douyin_compat
 from .runtime import build_js_runtime_config, clean_console_text, summarize_process_error
 
 
@@ -31,6 +32,7 @@ class DownloadTask:
         output_path: str,
         title: str = "",
         platform: str = "",
+        overwrite_existing: bool = False,
     ):
         self.task_id = task_id
         self.url = url
@@ -38,6 +40,7 @@ class DownloadTask:
         self.output_path = output_path
         self.title = title
         self.platform = platform
+        self.overwrite_existing = overwrite_existing
         self.state = DownloadState.PENDING
         self.progress = 0.0
         self.speed = ""
@@ -54,6 +57,7 @@ class DownloadTask:
             "output_path": self.output_path,
             "title": self.title,
             "platform": self.platform,
+            "overwrite_existing": self.overwrite_existing,
             "state": self.state.value,
             "progress": self.progress,
             "speed": self.speed,
@@ -139,13 +143,22 @@ class Downloader(QObject):
         cookies_path: Optional[str] = None,
         title: str = "",
         platform: str = "",
+        overwrite_existing: bool = False,
         progress_callback: Optional[Any] = None,
         completed_callback: Optional[Any] = None,
     ) -> str:
         with self._lock:
             self._task_counter += 1
             task_id = f"task_{self._task_counter}"
-            task = DownloadTask(task_id, url, format_id, output_path, title, platform)
+            task = DownloadTask(
+                task_id,
+                url,
+                format_id,
+                output_path,
+                title,
+                platform,
+                overwrite_existing,
+            )
             self.tasks[task_id] = task
 
         self.progress_updated.emit(task_id, {"progress": 0.0, "status": "queued"})
@@ -167,6 +180,8 @@ class Downloader(QObject):
         try:
             if task.state == DownloadState.CANCELLED:
                 return
+            if task.platform.casefold() == "douyin":
+                apply_douyin_compat()
             task.state = DownloadState.DOWNLOADING
             self.progress_updated.emit(
                 task_id, {"progress": 0.0, "status": "downloading"}
@@ -199,7 +214,7 @@ class Downloader(QObject):
                 "quiet": True,
                 "no_warnings": True,
                 "noplaylist": True,
-                "continuedl": True,
+                **self._download_policy(task.overwrite_existing),
                 "windowsfilenames": True,
                 "merge_output_format": "mp4",
                 "progress_hooks": [progress_hook],
@@ -212,8 +227,36 @@ class Downloader(QObject):
             if self.ffmpeg_path:
                 options["ffmpeg_location"] = self.ffmpeg_path
 
-            with yt_dlp.YoutubeDL(options) as ydl:
-                result = ydl.download([task.url])
+            fallback_format = self._bilibili_fallback_format(task)
+            if fallback_format:
+                options["retries"] = 2
+            try:
+                with yt_dlp.YoutubeDL(options) as ydl:
+                    result = ydl.download([task.url])
+            except yt_dlp.utils.DownloadError as error:
+                details = self._combine_error_details(logger.lines, error)
+                if not fallback_format or not self._is_network_download_error(details):
+                    raise
+                logger.warning(
+                    "最高音频线路不可用，正在自动切换 Bilibili 备用音频线路"
+                )
+                self.progress_updated.emit(
+                    task_id,
+                    {
+                        "progress": task.progress,
+                        "status": "fallback",
+                        "message": "最高音频线路不可用，正在切换备用线路…",
+                    },
+                )
+                fallback_options = {
+                    **options,
+                    "format": fallback_format,
+                    "continuedl": True,
+                    "overwrites": False,
+                    "retries": 10,
+                }
+                with yt_dlp.YoutubeDL(fallback_options) as ydl:
+                    result = ydl.download([task.url])
 
             if task.state == DownloadState.CANCELLED:
                 self._emit_completion(task, "cancelled", "")
@@ -232,7 +275,7 @@ class Downloader(QObject):
             else:
                 task.state = DownloadState.FAILED
                 task.error = summarize_process_error(
-                    "\n".join(logger.lines + [str(error)]),
+                    self._combine_error_details(logger.lines, error),
                     "下载失败，请检查链接、网络或登录状态",
                 )
                 self._emit_completion(task, "failed", task.error)
@@ -326,6 +369,81 @@ class Downloader(QObject):
                 key for key, task in self.tasks.items() if task.state in finished
             ]:
                 self.tasks.pop(task_id, None)
+
+    @staticmethod
+    def _combine_error_details(log_lines: list[str], error: Exception) -> str:
+        combined: list[str] = []
+        for raw_line in [*log_lines, *str(error).splitlines()]:
+            line = clean_console_text(raw_line)
+            if not line or line.lower() == "error:":
+                continue
+            if line not in combined:
+                combined.append(line)
+        return "\n".join(combined)
+
+    @staticmethod
+    def _bilibili_fallback_format(task: DownloadTask) -> Optional[str]:
+        selector = task.format_id or ""
+        if (
+            task.platform.casefold() != "bilibili"
+            or "bestaudio" not in selector
+            or "bestaudio[" in selector
+        ):
+            return None
+        return selector.replace(
+            "bestaudio",
+            "bestaudio[url!*=mcdn.bilivideo.cn]",
+            1,
+        )
+
+    @staticmethod
+    def _is_network_download_error(details: str) -> bool:
+        lowered = details.casefold()
+        return any(
+            marker in lowered
+            for marker in (
+                "ssl:",
+                "unexpected_eof",
+                "connection reset",
+                "could not connect",
+                "unable to connect",
+                "timed out",
+                "remote end closed",
+                "http error 403",
+            )
+        )
+
+    @staticmethod
+    def _download_policy(overwrite_existing: bool) -> Dict[str, Any]:
+        return {
+            "continuedl": not overwrite_existing,
+            "overwrites": overwrite_existing,
+            "retries": 10,
+            "fragment_retries": 10,
+            "file_access_retries": 3,
+            "extractor_retries": 3,
+            "socket_timeout": 30,
+        }
+
+    @staticmethod
+    def find_existing_outputs(output_template: str) -> list[Path]:
+        """Return files that yt-dlp may reuse for an output template."""
+        template = Path(output_template).expanduser()
+        marker = ".%(ext)s"
+        if not template.name.endswith(marker):
+            return [template] if template.is_file() else []
+        prefix = template.name[:-len(marker)] + "."
+        parent = template.parent
+        if not parent.is_dir():
+            return []
+        return sorted(
+            (
+                item
+                for item in parent.iterdir()
+                if item.is_file() and item.name.startswith(prefix)
+            ),
+            key=lambda item: item.name.casefold(),
+        )
 
     @staticmethod
     def is_available() -> bool:

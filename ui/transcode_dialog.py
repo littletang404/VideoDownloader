@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import (
     QDialog,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -53,31 +54,48 @@ class TranscodeDialog(QDialog):
         self.ffmpeg_handler = ffmpeg_handler
         self.transcode_thread = None
         self.setWindowTitle("视频转换")
-        self.setMinimumSize(680, 470)
+        self.setMinimumSize(740, 540)
+        self.resize(780, 580)
         apply_theme(self)
         self._build_ui()
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 22, 24, 22)
-        layout.setSpacing(16)
+        layout.setContentsMargins(26, 22, 26, 22)
+        layout.setSpacing(12)
+
+        eyebrow = QLabel("LOCAL CONVERTER")
+        eyebrow.setObjectName("Eyebrow")
+        layout.addWidget(eyebrow)
 
         title = QLabel("视频转换")
-        title.setObjectName("HeroTitle")
+        title.setObjectName("DialogTitle")
         layout.addWidget(title)
 
-        hint = QLabel("转换封装格式、编码或分辨率。调整分辨率时会自动重新编码视频。")
+        hint = QLabel("在本机更换容器、编码或分辨率。整个过程不会上传视频文件。")
         hint.setProperty("muted", True)
         layout.addWidget(hint)
 
+        surface = QFrame()
+        surface.setObjectName("DialogSurface")
+        surface_layout = QVBoxLayout(surface)
+        surface_layout.setContentsMargins(18, 17, 18, 17)
+        surface_layout.setSpacing(12)
+
+        file_title = QLabel("文件")
+        file_title.setObjectName("SectionTitle")
+        surface_layout.addWidget(file_title)
+
         form = QFormLayout()
-        form.setSpacing(12)
+        form.setHorizontalSpacing(14)
+        form.setVerticalSpacing(11)
 
         input_row = QHBoxLayout()
         self.input_edit = QLineEdit()
         self.input_edit.setPlaceholderText("选择需要转换的视频")
         input_row.addWidget(self.input_edit, 1)
         input_btn = QPushButton("选择")
+        input_btn.setProperty("secondary", True)
         input_btn.clicked.connect(self._browse_input)
         input_row.addWidget(input_btn)
         form.addRow("输入文件", input_row)
@@ -90,6 +108,19 @@ class TranscodeDialog(QDialog):
         output_btn.clicked.connect(self._browse_output)
         output_row.addWidget(output_btn)
         form.addRow("输出文件", output_row)
+        surface_layout.addLayout(form)
+
+        divider = QFrame()
+        divider.setObjectName("Separator")
+        surface_layout.addWidget(divider)
+
+        settings_title = QLabel("输出方案")
+        settings_title.setObjectName("SectionTitle")
+        surface_layout.addWidget(settings_title)
+
+        settings_form = QFormLayout()
+        settings_form.setHorizontalSpacing(14)
+        settings_form.setVerticalSpacing(11)
 
         self.format_combo = QComboBox()
         self.format_combo.addItem("MP4 · 通用兼容", "mp4")
@@ -97,21 +128,24 @@ class TranscodeDialog(QDialog):
         self.format_combo.addItem("MOV · 剪辑软件", "mov")
         self.format_combo.addItem("AVI · 旧设备", "avi")
         self.format_combo.currentIndexChanged.connect(self._sync_output_suffix)
-        form.addRow("容器格式", self.format_combo)
+        self.format_combo.currentIndexChanged.connect(self._update_summary)
+        settings_form.addRow("容器格式", self.format_combo)
 
         self.video_combo = QComboBox()
-        self.video_combo.addItem("保持原编码（最快）", "copy")
+        self.video_combo.addItem("保持原编码 · 最快", "copy")
         self.video_combo.addItem("H.264 · 兼容优先", "h264")
-        self.video_combo.addItem("H.265 · 体积优先", "h265")
+        self.video_combo.addItem("H.265 · 更小体积", "h265")
         self.video_combo.addItem("AV1 · 高压缩率", "av1")
-        form.addRow("视频编码", self.video_combo)
+        self.video_combo.currentIndexChanged.connect(self._update_summary)
+        settings_form.addRow("视频编码", self.video_combo)
 
         self.audio_combo = QComboBox()
         self.audio_combo.addItem("AAC · 推荐", "aac")
         self.audio_combo.addItem("保持原编码", "copy")
         self.audio_combo.addItem("MP3", "mp3")
         self.audio_combo.addItem("FLAC · 无损", "flac")
-        form.addRow("音频编码", self.audio_combo)
+        self.audio_combo.currentIndexChanged.connect(self._update_summary)
+        settings_form.addRow("音频编码", self.audio_combo)
 
         self.resolution_combo = QComboBox()
         self.resolution_combo.setEditable(True)
@@ -120,9 +154,16 @@ class TranscodeDialog(QDialog):
         self.resolution_combo.addItem("Full HD · 1080p", "1080p")
         self.resolution_combo.addItem("HD · 720p", "720p")
         self.resolution_combo.setToolTip("也可以直接输入 1920x1080")
-        form.addRow("分辨率", self.resolution_combo)
+        self.resolution_combo.currentIndexChanged.connect(self._update_summary)
+        self.resolution_combo.editTextChanged.connect(self._update_summary)
+        settings_form.addRow("分辨率", self.resolution_combo)
+        surface_layout.addLayout(settings_form)
 
-        layout.addLayout(form)
+        self.summary_label = QLabel()
+        self.summary_label.setObjectName("PrivacyNote")
+        self.summary_label.setWordWrap(True)
+        surface_layout.addWidget(self.summary_label)
+        layout.addWidget(surface, 1)
 
         self.status_label = QLabel("准备就绪")
         self.status_label.setProperty("muted", True)
@@ -144,6 +185,7 @@ class TranscodeDialog(QDialog):
         self.start_btn.clicked.connect(self._start)
         actions.addWidget(self.start_btn)
         layout.addLayout(actions)
+        self._update_summary()
 
     def _browse_input(self) -> None:
         file_path, _ = QFileDialog.getOpenFileName(
@@ -175,10 +217,21 @@ class TranscodeDialog(QDialog):
 
     def _sync_output_suffix(self) -> None:
         value = self.output_edit.text().strip()
-        if not value:
+        if value:
+            suffix = "." + str(self.format_combo.currentData())
+            self.output_edit.setText(str(Path(value).with_suffix(suffix)))
+        self._update_summary()
+
+    def _update_summary(self, *_args) -> None:
+        if not hasattr(self, "summary_label"):
             return
-        suffix = "." + str(self.format_combo.currentData())
-        self.output_edit.setText(str(Path(value).with_suffix(suffix)))
+        self.summary_label.setText(
+            "输出预览："
+            f"{self.format_combo.currentText()}  ·  "
+            f"{self.video_combo.currentText()}  ·  "
+            f"{self.audio_combo.currentText()}  ·  "
+            f"{self.resolution_combo.currentText()}"
+        )
 
     def _settings(self) -> dict:
         resolution = self.resolution_combo.currentData()
@@ -203,7 +256,9 @@ class TranscodeDialog(QDialog):
             QMessageBox.warning(self, "输出位置为空", "请选择输出文件。")
             return
 
-        output_path = output_path.with_suffix("." + str(self.format_combo.currentData()))
+        output_path = output_path.with_suffix(
+            "." + str(self.format_combo.currentData())
+        )
         self.output_edit.setText(str(output_path))
         if output_path.exists():
             reply = QMessageBox.question(

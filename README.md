@@ -2,11 +2,19 @@
 
 一个面向 Windows 的现代化桌面视频下载工具，基于 PyQt6、yt-dlp 与 ffmpeg。
 
-**当前稳定版：v2.0.4** — 可在 [GitHub Releases](https://github.com/littletang404/VideoDownloader/releases/latest) 下载 Windows 成品。
+**本地维护版 v2.1.2** · 2026-12-19 已完成本地备份与恢复测试。日常入口为 `dist/VideoDownloader.exe`。详见 [版本与恢复说明](VERSION_2.1.2.md)。
+
+[GitHub Releases](https://github.com/littletang404/VideoDownloader/releases) 提供公开发行记录。请在 v2.1.2 发行页下载 Windows 便携包，解压后运行 VideoDownloader.exe。
 
 它会先解析链接，再把复杂的媒体流整理成“最佳画质、1080p、720p、仅音频”等常用选项。YouTube、Bilibili、抖音、微博、小红书、m3u8 直链有专门识别，其他 HTTP(S) 链接会交给 yt-dlp 的通用解析器尝试处理。
 
 > 请只下载你有权保存和使用的内容，并遵守网站条款与当地法律。
+
+## v2.1.2 本地版本
+
+- 调整 Windows 文件名处理，兼容多行标题、保留名称及长度限制。
+- 延续 2.1 系列的界面、重复下载选择、任务历史详情及单条记录删除功能。
+- 包含抖音链接解析兼容更新和部分网络错误的备用线路处理。站点可用性需按实际环境验证。
 
 ## v2.0.4 更新
 
@@ -17,7 +25,7 @@
 - 优化画质名称：4K、2K、全高清、高清、标清和流畅
 - 发布包内置 ffmpeg、ffprobe 与 Deno，开箱即可使用
 
-完整成品请从 Releases 下载；源码仓库不会包含 Cookie、下载历史或个人设置。
+构建发布包时请按清单仅选程序和工具，排除本机 Cookie、设置与历史。分享旧仓库或完整历史前需另做隐私检查。
 
 ## v2.0 主要变化
 
@@ -111,7 +119,7 @@ Cookie 只写入本机 `cookies` 目录。不要把自己的 Cookie 文件发送
 
 ## 设置与本地数据
 
-运行后会在程序目录创建：
+程序版数据位于 EXE 所在目录下，源码版在项目根目录下。两者使用各自的数据。
 
 ```text
 config/settings.json       用户设置
@@ -119,18 +127,20 @@ config/task_history.json   最近下载历史
 cookies/                   用户导入的 Cookie
 ```
 
-这些文件已被 Git 忽略，也不会被新的构建脚本复制进发布包。
+当前忽略规则已覆盖这些路径。直接压缩用过的 dist 目录仍可能夹带私人数据。
 
 ## 自动化测试
 
 ```powershell
 python -m unittest discover -s tests -v
-python -m py_compile main.py core\*.py ui\*.py utils\*.py
+python -B main.py --smoke-test
 ```
 
 核心测试覆盖链接识别、Deno 参数、Cookie 转换、任务历史、进度计算和文件名清理。
 
 ## Windows 打包
+
+**先在隔离副本中构建。** build.bat 会向当前项目的 dist 写入成品和工具，可能覆盖日常使用版。请在单独的 VideoDownloader 目录运行，测试通过后再决定是否替换。
 
 ```powershell
 build.bat
@@ -158,6 +168,7 @@ VideoDownloader/
 ├── main.py
 ├── core/
 │   ├── downloader.py
+│   ├── douyin_compat.py
 │   ├── link_parser.py
 │   ├── cookie_manager.py
 │   ├── ffmpeg_handler.py
